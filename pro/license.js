@@ -9,9 +9,10 @@
  *    open-source extension; anyone can edit it out. No obfuscation is
  *    attempted, because none would work and it would only hurt auditability.
  *
- * The network is touched once, at activation. After that the licence lives in
- * local storage and Pro features work offline forever, which keeps the
- * privacy promise that nothing about a user's conversations leaves the machine.
+ * The network is touched at activation, at removal, and about every 30 days
+ * (on opening the popup or running a scheduled backup) to confirm the key is
+ * still valid. Only the licence details are sent, never conversation content.
+ * The licence lives in local storage, so Pro features keep working offline.
  *
  * @license MIT
  */
@@ -25,6 +26,9 @@
   // Re-validation is a courtesy, not a gate: it lets a refunded or revoked key
   // eventually stop working without ever blocking an offline user.
   const REVALIDATE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+  // A check that got no answer is retried sooner than a successful one.
+  const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+  const REQUEST_TIMEOUT_MS = 10000;
 
   const KEY_PATTERN = /^[A-Za-z0-9-]{8,128}$/;
 
@@ -53,6 +57,7 @@
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     const text = await response.text();
@@ -63,7 +68,10 @@
       const detail =
         (payload && (payload.detail || payload.error || payload.message)) ||
         `HTTP ${response.status}`;
-      throw new Error(typeof detail === 'string' ? detail : 'Licence check failed');
+      const error = new Error(typeof detail === 'string' ? detail : 'Licence check failed');
+      error.status = response.status;
+      error.code = (payload && payload.error) || null;
+      throw error;
     }
     return payload;
   }
@@ -178,13 +186,24 @@
       });
 
       const stillValid = !result || result.status === undefined || result.status === 'granted';
-      await writeStored(Object.assign({}, stored, { lastCheckedAt: Date.now(), valid: stillValid }));
-      return stillValid;
-    } catch (_) {
-      // Network failure is not evidence of an invalid licence.
-      await writeStored(Object.assign({}, stored, { lastCheckedAt: Date.now() }));
-      return true;
+      return recordCheck(stored, stillValid);
+    } catch (error) {
+      // Polar answers a revoked, disabled, expired or unknown key with this
+      // exact error. Anything else (offline, rate limit, server fault, a
+      // missing route) is not evidence of an invalid licence.
+      const rejected = !!error && error.status === 404 && error.code === 'ResourceNotFound';
+      if (rejected) return recordCheck(stored, false);
+      return recordCheck(stored, true, Date.now() - REVALIDATE_AFTER_MS + RETRY_AFTER_MS);
     }
+  }
+
+  /** Save the outcome, unless the licence was removed or replaced meanwhile. */
+  async function recordCheck(checked, valid, checkedAt = Date.now()) {
+    const current = await readStored();
+    const same = current && current.key === checked.key && current.activationId === checked.activationId;
+    if (!same) return !!(current && current.valid);
+    await writeStored(Object.assign({}, current, { lastCheckedAt: checkedAt, valid }));
+    return valid;
   }
 
   async function status() {

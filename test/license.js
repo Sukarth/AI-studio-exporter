@@ -159,6 +159,64 @@ async function main() {
     assert.strictEqual(await license.isPro({ skipRevalidation: true }), false, 'and it stays revoked');
   });
 
+  const ageCheck = async () => {
+    await license.activate(KEY);
+    store.proLicense = Object.assign({}, store.proLicense, { lastCheckedAt: 1 });
+  };
+
+  await test('a key Polar no longer accepts loses Pro', async () => {
+    // The shape Polar really sends for a revoked, disabled or expired key.
+    await ageCheck();
+    respond = () => ({
+      ok: false,
+      status: 404,
+      body: { error: 'ResourceNotFound', detail: 'License key is no longer active.' },
+    });
+
+    assert.strictEqual(await license.isPro(), false);
+    assert.strictEqual(await license.isPro({ skipRevalidation: true }), false);
+  });
+
+  for (const [name, reply] of [
+    ['a server error', { ok: false, status: 500, body: {} }],
+    ['a rate limit', { ok: false, status: 429, body: { detail: 'Too many requests' } }],
+    ['a missing route', { ok: false, status: 404, body: { detail: 'Not Found' } }],
+  ]) {
+    await test(`${name} never revokes a paid licence`, async () => {
+      await ageCheck();
+      respond = () => reply;
+      calls = [];
+      assert.strictEqual(await license.isPro(), true);
+      assert.strictEqual(calls.length, 1, 'the check was actually made');
+      assert.strictEqual(store.proLicense.valid, true);
+      const age = Date.now() - store.proLicense.lastCheckedAt;
+      assert.ok(age > 28 * 86400000 && age < 30 * 86400000, 'and is retried within a day or two');
+    });
+  }
+
+  await test('a check that finishes after removal does not restore the licence', async () => {
+    await ageCheck();
+    respond = () => {
+      store.proLicense = null;
+      return { ok: true, status: 200, body: { status: 'granted' } };
+    };
+
+    assert.strictEqual(await license.isPro(), false);
+    assert.strictEqual(store.proLicense, null);
+  });
+
+  await test('a late result does not touch a newer activation of the same key', async () => {
+    await ageCheck();
+    respond = () => {
+      store.proLicense = { key: KEY, activationId: 'act_2', valid: true, lastCheckedAt: 5 };
+      return { ok: false, status: 404, body: { error: 'ResourceNotFound' } };
+    };
+
+    assert.strictEqual(await license.isPro(), true);
+    assert.strictEqual(store.proLicense.valid, true);
+    assert.strictEqual(store.proLicense.lastCheckedAt, 5);
+  });
+
   await test('a fresh licence is not revalidated on every call', async () => {
     await license.activate(KEY);
     calls = [];

@@ -165,6 +165,9 @@
     const state = await readState();
     if (!state.enabled) return { success: false, message: 'Scheduled backup is disabled' };
 
+    // Refresh a stale licence check before the export is gated on it.
+    if (AISE.license) await AISE.license.isPro();
+
     let tabId = null;
     let openedTabId = null;
     let openedWindowId = null;

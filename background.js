@@ -8,7 +8,7 @@
  * @license MIT
  */
 
-importScripts('src/badge.js', 'pro/schedule.js');
+importScripts('settings.js', 'src/badge.js', 'pro/license.js', 'pro/schedule.js');
 
 const AISE = globalThis.AISE;
 
@@ -40,6 +40,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 
   switch (request.action) {
+    case 'licence:revalidate':
+      // Run here rather than in the popup, which can close mid-request.
+      AISE.license.isPro().then((valid) => sendResponse({ success: true, valid }));
+      return true;
     case 'backup:configure':
       AISE.schedule.configure(request.patch || {}).then((state) => sendResponse({ success: true, state }));
       return true;
