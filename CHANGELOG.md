@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A refunded or revoked Pro licence key now stops unlocking Pro. The 30-day
   re-check never ran, and would have treated Polar's rejection as a network
-  error. It now runs when the popup is opened. Being offline, or Polar being
-  unavailable, still leaves Pro unlocked.
+  error. It now runs when the popup is opened and before a scheduled backup.
+  Being offline, or Polar being unavailable, still leaves Pro unlocked.
 
 ## [2.0.1] - 2026-10-23
 

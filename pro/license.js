@@ -10,9 +10,9 @@
  *    attempted, because none would work and it would only hurt auditability.
  *
  * The network is touched at activation, at removal, and about every 30 days
- * when the popup is opened, to confirm the key is still valid. Only the licence
- * details are sent, never conversation content. The licence lives in local
- * storage, so Pro features keep working offline.
+ * (on opening the popup or running a scheduled backup) to confirm the key is
+ * still valid. Only the licence details are sent, never conversation content.
+ * The licence lives in local storage, so Pro features keep working offline.
  *
  * @license MIT
  */
@@ -26,6 +26,9 @@
   // Re-validation is a courtesy, not a gate: it lets a refunded or revoked key
   // eventually stop working without ever blocking an offline user.
   const REVALIDATE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+  // A check that got no answer is retried sooner than a successful one.
+  const RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
+  const REQUEST_TIMEOUT_MS = 10000;
 
   const KEY_PATTERN = /^[A-Za-z0-9-]{8,128}$/;
 
@@ -54,6 +57,7 @@
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     const text = await response.text();
@@ -188,15 +192,17 @@
       // exact error. Anything else (offline, rate limit, server fault, a
       // missing route) is not evidence of an invalid licence.
       const rejected = !!error && error.status === 404 && error.code === 'ResourceNotFound';
-      return recordCheck(stored, !rejected);
+      if (rejected) return recordCheck(stored, false);
+      return recordCheck(stored, true, Date.now() - REVALIDATE_AFTER_MS + RETRY_AFTER_MS);
     }
   }
 
   /** Save the outcome, unless the licence was removed or replaced meanwhile. */
-  async function recordCheck(checked, valid) {
+  async function recordCheck(checked, valid, checkedAt = Date.now()) {
     const current = await readStored();
-    if (!current || current.key !== checked.key) return !!(current && current.valid);
-    await writeStored(Object.assign({}, current, { lastCheckedAt: Date.now(), valid }));
+    const same = current && current.key === checked.key && current.activationId === checked.activationId;
+    if (!same) return !!(current && current.valid);
+    await writeStored(Object.assign({}, current, { lastCheckedAt: checkedAt, valid }));
     return valid;
   }
 

@@ -185,8 +185,12 @@ async function main() {
     await test(`${name} never revokes a paid licence`, async () => {
       await ageCheck();
       respond = () => reply;
+      calls = [];
       assert.strictEqual(await license.isPro(), true);
+      assert.strictEqual(calls.length, 1, 'the check was actually made');
       assert.strictEqual(store.proLicense.valid, true);
+      const age = Date.now() - store.proLicense.lastCheckedAt;
+      assert.ok(age > 28 * 86400000 && age < 30 * 86400000, 'and is retried within a day or two');
     });
   }
 
@@ -199,6 +203,18 @@ async function main() {
 
     assert.strictEqual(await license.isPro(), false);
     assert.strictEqual(store.proLicense, null);
+  });
+
+  await test('a late result does not touch a newer activation of the same key', async () => {
+    await ageCheck();
+    respond = () => {
+      store.proLicense = { key: KEY, activationId: 'act_2', valid: true, lastCheckedAt: 5 };
+      return { ok: false, status: 404, body: { error: 'ResourceNotFound' } };
+    };
+
+    assert.strictEqual(await license.isPro(), true);
+    assert.strictEqual(store.proLicense.valid, true);
+    assert.strictEqual(store.proLicense.lastCheckedAt, 5);
   });
 
   await test('a fresh licence is not revalidated on every call', async () => {

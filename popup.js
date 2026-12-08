@@ -319,7 +319,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   await refresh();
   if (!exporting) await showLastRun();
 
-  // Last, so the popup never waits on the network. This contacts Polar only
-  // when the stored check is stale; a rejection applies from the next gate.
-  AISE.license.isPro();
+  // Last, so the popup never waits on the network. Polar is contacted only when
+  // the stored check is stale; a rejected key redraws the popup as locked.
+  chrome.runtime.sendMessage({ action: 'licence:revalidate' }, (response) => {
+    if (isPro && response && response.valid === false) window.location.reload();
+  });
 });

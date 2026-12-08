@@ -436,22 +436,31 @@ async function main() {
       assert.strictEqual(await popup.isHidden('#libraryProBadge'), true);
     });
 
-    await test('opening the popup re-checks a stale licence', async () => {
+    await test('opening the popup re-checks a stale licence in the service worker', async () => {
       const { proLicense } = await readLocal(worker, 'proLicense');
-      await worker.evaluate(
-        (value) => chrome.storage.local.set({ proLicense: value }),
-        { ...proLicense, lastCheckedAt: 1 }
-      );
-      polar = { status: 200, body: { status: 'granted' } };
+      // Routes do not cover service worker requests, so fake fetch inside it.
+      await worker.evaluate((value) => {
+        self.realFetch = self.fetch;
+        self.seen = [];
+        self.fetch = async (url) => {
+          self.seen.push(String(url));
+          return new Response('{"status":"granted"}', { status: 200 });
+        };
+        return chrome.storage.local.set({ proLicense: value });
+      }, { ...proLicense, lastCheckedAt: 1 });
 
-      const request = context.waitForEvent('request', (r) => r.url().endsWith('/license-keys/validate'));
-      await popup.goto(popupUrl);
-      await request;
-      await popup.waitForFunction(
-        () => new Promise((resolve) =>
-          chrome.storage.local.get('proLicense', (d) => resolve(d.proLicense.lastCheckedAt > 1))
-        )
-      );
+      try {
+        await popup.goto(popupUrl);
+        await popup.waitForFunction(
+          () => new Promise((resolve) =>
+            chrome.storage.local.get('proLicense', (d) => resolve(d.proLicense.lastCheckedAt > 1))
+          )
+        );
+        const seen = await worker.evaluate(() => self.seen);
+        assert.ok(seen.some((url) => url.endsWith('/license-keys/validate')), `no check: ${seen}`);
+      } finally {
+        await worker.evaluate(() => { self.fetch = self.realFetch; });
+      }
     });
 
     // --- deactivation ---------------------------------------------------

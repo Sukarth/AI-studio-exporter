@@ -162,7 +162,7 @@ CSV and JSONL exports skip the folder structure and produce one dataset file for
 - Conversations are read, formatted and downloaded entirely inside your browser.
 - Attachments are fetched directly from Google with your existing session. They do not pass through anything of ours.
 - Settings sync with your Chrome profile; they contain no conversation content.
-- The one exception, stated plainly: a Pro licence key is sent to Polar when you activate or remove it, and about every 30 days when you open the popup, to confirm it is still valid. No conversation content is sent.
+- The one exception, stated plainly: a Pro licence key is sent to Polar when you activate or remove it, and about every 30 days when you open the popup or a scheduled backup runs, to confirm it is still valid. No conversation content is sent.
 - See more in the [privacy policy](https://exportaistudio.vercel.app/privacy).
 
 ## How it works
