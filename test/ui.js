@@ -436,6 +436,24 @@ async function main() {
       assert.strictEqual(await popup.isHidden('#libraryProBadge'), true);
     });
 
+    await test('opening the popup re-checks a stale licence', async () => {
+      const { proLicense } = await readLocal(worker, 'proLicense');
+      await worker.evaluate(
+        (value) => chrome.storage.local.set({ proLicense: value }),
+        { ...proLicense, lastCheckedAt: 1 }
+      );
+      polar = { status: 200, body: { status: 'granted' } };
+
+      const request = context.waitForEvent('request', (r) => r.url().endsWith('/license-keys/validate'));
+      await popup.goto(popupUrl);
+      await request;
+      await popup.waitForFunction(
+        () => new Promise((resolve) =>
+          chrome.storage.local.get('proLicense', (d) => resolve(d.proLicense.lastCheckedAt > 1))
+        )
+      );
+    });
+
     // --- deactivation ---------------------------------------------------
 
     await test('removing a licence releases the activation at Polar', async () => {

@@ -5,6 +5,15 @@ All notable changes to the AI Studio Exporter extension will be documented in th
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- A refunded or revoked Pro licence key now stops unlocking Pro. The 30-day
+  re-check never ran, and would have treated Polar's rejection as a network
+  error. It now runs when the popup is opened. Being offline, or Polar being
+  unavailable, still leaves Pro unlocked.
+
 ## [2.0.1] - 2026-10-23
 
 ### Fixed

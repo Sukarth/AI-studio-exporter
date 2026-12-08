@@ -159,6 +159,48 @@ async function main() {
     assert.strictEqual(await license.isPro({ skipRevalidation: true }), false, 'and it stays revoked');
   });
 
+  const ageCheck = async () => {
+    await license.activate(KEY);
+    store.proLicense = Object.assign({}, store.proLicense, { lastCheckedAt: 1 });
+  };
+
+  await test('a key Polar no longer accepts loses Pro', async () => {
+    // The shape Polar really sends for a revoked, disabled or expired key.
+    await ageCheck();
+    respond = () => ({
+      ok: false,
+      status: 404,
+      body: { error: 'ResourceNotFound', detail: 'License key is no longer active.' },
+    });
+
+    assert.strictEqual(await license.isPro(), false);
+    assert.strictEqual(await license.isPro({ skipRevalidation: true }), false);
+  });
+
+  for (const [name, reply] of [
+    ['a server error', { ok: false, status: 500, body: {} }],
+    ['a rate limit', { ok: false, status: 429, body: { detail: 'Too many requests' } }],
+    ['a missing route', { ok: false, status: 404, body: { detail: 'Not Found' } }],
+  ]) {
+    await test(`${name} never revokes a paid licence`, async () => {
+      await ageCheck();
+      respond = () => reply;
+      assert.strictEqual(await license.isPro(), true);
+      assert.strictEqual(store.proLicense.valid, true);
+    });
+  }
+
+  await test('a check that finishes after removal does not restore the licence', async () => {
+    await ageCheck();
+    respond = () => {
+      store.proLicense = null;
+      return { ok: true, status: 200, body: { status: 'granted' } };
+    };
+
+    assert.strictEqual(await license.isPro(), false);
+    assert.strictEqual(store.proLicense, null);
+  });
+
   await test('a fresh licence is not revalidated on every call', async () => {
     await license.activate(KEY);
     calls = [];

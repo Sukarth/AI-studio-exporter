@@ -318,4 +318,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   await refresh();
   if (!exporting) await showLastRun();
+
+  // Last, so the popup never waits on the network. This contacts Polar only
+  // when the stored check is stale; a rejection applies from the next gate.
+  AISE.license.isPro();
 });
